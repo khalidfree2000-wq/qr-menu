@@ -189,7 +189,7 @@ function login(){
   A.onclick=null;
   $("#go").onclick=async()=>{const v=$("#e").value.trim().toLowerCase();let em=toEm(v);
     if(!v.includes("@")){try{const r=await getDocs(query(collection(db,"restaurants"),where("username","==",v)));if(!r.empty&&r.docs[0].data().em)em=r.docs[0].data().em}catch(x){}}
-    signInWithEmailAndPassword(auth,em,$("#p").value).catch(()=>toast(navigator.onLine?"بيانات الدخول غير صحيحة":"لا يوجد اتصال بالإنترنت"))};
+    signInWithEmailAndPassword(auth,em,$("#p").value).catch(e=>toast((navigator.onLine?"بيانات الدخول غير صحيحة":"لا يوجد اتصال بالإنترنت")+" ["+((e&&e.code)||"")+"]"))};
 }
 const top=(t,back,lg)=>`<div class="top"><span class="brand">${lg?`<img class="logo" src="${lg}" alt="">`:""}<b>${esc(t)}</b></span><span>${back?'<button class="btn" data-a="back">رجوع</button> ':""}<button class="btn" data-a="out">خروج</button></span></div>`;
 
@@ -298,6 +298,7 @@ function owner(rid,adm){
     if(tab=="p")h+=purView();
     if(tab=="s"){
       if(adm){const t=trialInfo(R);h+=`<div class="add"><h3>حالة النسخة (للمصمم فقط)</h3><p class="note">${t?(t.expired?"⛔ التجربة منتهية والمطعم متوقف":"🧪 نسخة تجريبية، متبقي "+leftTxt(t)):"✅ نسخة كاملة"}</p><label>المدة <select id="td"><option value="1">يوم واحد</option><option value="2">يومان</option><option value="3" selected>3 أيام</option><option value="4">4 أيام</option><option value="5">5 أيام</option><option value="6">6 أيام</option><option value="7">7 أيام</option></select></label><div class="row">${t?`<button class="btn" data-a="ext">➕ تمديد بالمدة المختارة</button><button class="btn" data-a="trial">🔄 بدء التجربة من الآن بالمدة المختارة</button><button class="btn pri" data-a="full">✅ تحويل إلى نسخة كاملة</button>`:`<button class="btn" data-a="trial">🧪 تحويل إلى تجريبية بالمدة المختارة</button>`}</div></div>`}
+      if(adm)h+=`<div class="add"><h3>رابط المطعم (للمصمم فقط)</h3><p class="note">الرابط الحالي: <b dir="ltr">?r=${esc(R.slug||"")}</b><br>عند تغييره تتوقف الروابط ورموز QR المطبوعة بالاسم القديم، فاطبع رمزاً جديداً.</p><input id="sl" dir="ltr" autocapitalize="none" placeholder="الرابط الجديد بالإنجليزي مثل kodjat" value="${esc(R.slug||"")}"><button class="btn pri" data-a="saveslug">حفظ الرابط</button></div>`;
       h+=`<div class="add"><h3>هوية المطعم</h3><input data-a="rn" value="${esc(R.name)}"><div class="row"><label class="btn">🖼️ رفع الشعار<input type="file" accept="image/*" data-a="lg" hidden></label>${R.logo?`<img class="logo" src="${R.logo}" alt="">`:'<span class="note">لا يوجد شعار</span>'}</div></div>`;
       h+=`<p class="note">الاسم والشعار يظهران في أعلى قائمة الزبائن وفي الشريط العلوي للوحة التحكم.</p>`;
       h+=`<div class="add"><h3>تأكيد استلام الطلب للزبون</h3><p class="note">عند التأكيد يرى الزبون رسالة "المطعم استلم طلبك" ويصدر هاتفه نغمة تنبيه.</p><select id="am"><option value="manual" ${R.ackAuto?"":"selected"}>يدوي: يؤكد الكاشير بزر (الأدق)</option><option value="auto" ${R.ackAuto?"selected":""}>تلقائي: بمجرد وصول الطلب إلى اللوحة</option></select><button class="btn pri" data-a="saveam">حفظ</button></div>`;
@@ -330,6 +331,8 @@ function owner(rid,adm){
     if(a=="prn")printRep(agg(orders),"مبيعات اليوم - "+nowTxt());
     if(a=="prc"){const c=(R.closures||[])[+id];if(c)printRep(c,"تقرير مبيعات - "+c.date)}
     if(a=="close")closeDay();
+    if(a=="saveslug"){const v=$("#sl").value.trim().toLowerCase();if(!/^[a-z0-9-]{2,}$/.test(v))return toast("حروف إنجليزية صغيرة وأرقام وشرطة فقط");if(v==R.slug)return toast("هذا هو الرابط الحالي");
+      try{const q2=await getDocs(query(collection(db,"restaurants"),where("slug","==",v)));if(q2.docs.some(d=>d.id!=rid))return toast("هذا الرابط مستخدم لمطعم آخر");await updateDoc(rr,{slug:v});toast("تم تغيير الرابط إلى ?r="+v)}catch(x){alert("تعذر الحفظ: "+(x.code||x.message))}}
     if(a=="psave"){const n=(pd.n||"").trim(),q=+pd.q,p=+pd.p;if(!n||!(q>0)||pd.p===undefined||pd.p===""||!(p>=0))return toast("اكتب اسم المادة والكمية وسعر الشراء");
       const dv=pd.d||dstr(nowT()),[y,m,d]=dv.split("-").map(Number),rec={ts:new Date(y,m-1,d,12).getTime(),name:n,unit:pd.u||"عدد",qty:q,price:p,total:ptot(q,p),sup:(pd.s||"").trim()},was=pedit,pm=y+"-"+String(m).padStart(2,"0");
       pedit=null;pd={};if(pm!==purMonth){purMonth=pm;subPur()}
