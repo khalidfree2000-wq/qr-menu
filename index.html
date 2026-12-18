@@ -57,6 +57,8 @@ input[type=color]{width:56px;height:36px;padding:2px;vertical-align:middle;curso
 .ol{display:grid;gap:8px;margin:14px 0;text-align:start}.orow{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px}.orow span:first-child{flex:1;font-weight:600}
 .t2{font-weight:600;margin:4px 0}
 .trial{background:#FFF3CD;color:#5c4400;padding:8px 12px;font-size:13px;text-align:center}.trial a{color:inherit;font-weight:700}
+.ords{display:flex;gap:6px;overflow-x:auto;padding:10px 12px 0}.ochip{display:flex;align-items:center;background:var(--card);border:1px solid var(--gold);border-radius:99px;white-space:nowrap}.ochip.cur{background:var(--gold)}.ochip.cur button{color:#12302F}
+.ochip button{background:none;border:0;color:var(--ink);font:600 13px Cairo,Tahoma,sans-serif;padding:7px 12px;cursor:pointer}
 .tb{width:100%;border-collapse:collapse;font-size:14px}.tb th,.tb td{border:1px solid var(--line);padding:7px 10px;text-align:right}.tb th{background:var(--bg)}.tb tfoot td{font-weight:800;background:var(--bg)}
 details{border:1px solid var(--line);border-radius:10px;padding:8px 10px}summary{cursor:pointer;font-weight:600}
 @media(min-width:900px){
@@ -145,21 +147,29 @@ async function customer(slug){
   let s;try{s=await getDocs(query(collection(db,"restaurants"),where("slug","==",slug)))}catch(e){A.innerHTML='<div class="done">لا يوجد اتصال بالإنترنت. افتح الصفحة مرة واحدة على الأقل مع الإنترنت.</div>';return}
   if(s.empty){A.innerHTML='<div class="done">المطعم غير موجود</div>';return}
   const rid=s.docs[0].id,R=s.docs[0].data();applyTheme(R);await syncTime();{const ti=trialInfo(R);if(ti&&ti.expired){A.innerHTML=`<div class="done">الخدمة متوقفة مؤقتاً، يرجى التواصل مع المطعم${R.phone?`<br><a href="tel:${esc(String(R.phone).replace(/[^\d+]/g,""))}" dir="ltr">${esc(R.phone)}</a>`:""}</div>`;return}}
-  let items=[],cat=null,cart={},tb="",ord=null,un=null,ty="dine",f=JSON.parse(localStorage.getItem("cust")||"{}");
-  const watch=id=>{un&&un();un=onSnapshot(doc(db,"restaurants",rid,"orders",id),d=>{const nw=d.exists()?d.data():null;if(ord&&nw){if(!ord.ack&&nw.ack&&nw.st===0){beep(1);toast("✅ المطعم استلم طلبك")}if(ord.st===0&&nw.st===1){beep(3);toast("🔔 طلبك جاهز")}}ord=nw;draw()})};
-  const old=localStorage.getItem("o_"+rid);if(old)watch(old);
+  let items=[],cat=null,cart={},tb="",ord=null,cur=null,ords={},unm={},ty="dine",f=JSON.parse(localStorage.getItem("cust")||"{}");
+  const IDS=()=>{try{return JSON.parse(localStorage.getItem("ords_"+rid)||"[]")}catch(e){return[]}},saveIds=a=>localStorage.setItem("ords_"+rid,JSON.stringify(a.slice(-10)));
+  const drop=id=>{unm[id]&&unm[id]();delete unm[id];delete ords[id];saveIds(IDS().filter(x=>x!=id));if(cur==id)cur=null;ord=cur?ords[cur]||null:null};
+  const watch=id=>{if(unm[id])return;unm[id]=onSnapshot(doc(db,"restaurants",rid,"orders",id),d=>{const nw=d.exists()?d.data():null,o0=ords[id];
+    if(!nw||(nw.st!==0&&Date.now()-(nw.ts||0)>864e5)){drop(id);draw();return}
+    if(o0){if(!o0.ack&&nw.ack&&nw.st===0){beep(1);toast("✅ المطعم استلم طلبك رقم "+nw.n)}if(o0.st===0&&nw.st===1){beep(3);toast("🔔 طلبك رقم "+nw.n+" جاهز")}}
+    ords[id]=nw;ord=cur?ords[cur]||null:null;draw()})};
+  const stShort=o=>o.st==2?"ملغي":o.st==1?"جاهز ✅":o.ack?"قيد التجهيز":"بانتظار التأكيد ⏳";
+  const ordBar=()=>{const ids=IDS().filter(id=>ords[id]).reverse();if(!ids.length)return"";return `<div class="ords">${ids.map(id=>{const o=ords[id];return `<span class="ochip${id==cur&&ord?" cur":""}"><button data-a="open" data-id="${id}">طلب ${o.n} · ${stShort(o)}</button>${o.st!==0?`<button data-a="dis" data-id="${id}" aria-label="إخفاء">✕</button>`:""}</span>`}).join("")}</div>`};
+  {const o=localStorage.getItem("o_"+rid);if(o){const a=IDS();if(!a.includes(o)){a.push(o);saveIds(a)}localStorage.removeItem("o_"+rid)}}
+  cur=IDS().slice(-1)[0]||null;IDS().forEach(watch);
   onSnapshot(collection(db,"restaurants",rid,"items"),sn=>{items=sn.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.ts||0)-(b.ts||0));draw()});
   function draw(){
-    if(ord){const cn=ord.st==2,stTxt=cn?"تم إلغاء طلبك":ord.st==1?(ord.ty=="dl"?"طلبك جاهز وسيصلك قريباً ✅":"طلبك جاهز للاستلام ✅"):ord.ack?"المطعم استلم طلبك ✅ وجارٍ تجهيزه":"تم إرسال طلبك، بانتظار تأكيد المطعم ⏳";A.innerHTML=`<div class="done"><p class="note">رقم طلبك</p><div class="big" ${cn?'style="text-decoration:line-through;opacity:.5"':""}>${ord.n}</div><p style="font-weight:800;font-size:17px">${stTxt}</p>${ord.st===0&&!ord.ack&&R.phone?`<p class="note">إن تأخر التأكيد اتصل بالمطعم: <a href="tel:${esc(String(R.phone).replace(/[^\d+]/g,""))}" dir="ltr">${esc(R.phone)}</a></p>`:""}${ord.ty=="dl"&&ord.cust?`<p class="note">🛵 التوصيل إلى: ${esc(ord.cust.a)}</p>`:""}${ord.its&&ord.st===0?`<div class="ol">${ord.its.map((x,k)=>`<div class="orow"><span>${x.q}× ${esc(x.n)}</span><span>${fmt(x.q*x.p)} ${CUR}</span><button class="btn" data-a="dec" data-k="${k}" aria-label="إنقاص">−</button><button class="btn" data-a="del" data-k="${k}" style="color:var(--red);border-color:var(--red)" aria-label="حذف">✕</button></div>`).join("")}</div><p class="note">يمكنك إنقاص كمية صنف أو حذفه قبل التجهيز.</p>`:`<p class="note">${ord.lines.map(esc).join("، ")}</p>`}<p class="price">${fmt(ord.t)} ${CUR}</p>${ord.fee?`<p class="note">يشمل رسوم التوصيل ${fmt(ord.fee)} ${CUR}</p>`:""}${ord.st===0?`<button class="btn" data-a="cancel" style="color:var(--red);border-color:var(--red)">❌ إلغاء الطلب كاملاً</button> `:""}<button class="btn pri" data-a="new">طلب جديد</button></div>`;return}
+    if(ord){const cn=ord.st==2,stTxt=cn?"تم إلغاء طلبك":ord.st==1?(ord.ty=="dl"?"طلبك جاهز وسيصلك قريباً ✅":"طلبك جاهز للاستلام ✅"):ord.ack?"المطعم استلم طلبك ✅ وجارٍ تجهيزه":"تم إرسال طلبك، بانتظار تأكيد المطعم ⏳";A.innerHTML=`${ordBar()}<div class="done"><p class="note">رقم طلبك</p><div class="big" ${cn?'style="text-decoration:line-through;opacity:.5"':""}>${ord.n}</div><p style="font-weight:800;font-size:17px">${stTxt}</p>${ord.st===0&&!ord.ack&&R.phone?`<p class="note">إن تأخر التأكيد اتصل بالمطعم: <a href="tel:${esc(String(R.phone).replace(/[^\d+]/g,""))}" dir="ltr">${esc(R.phone)}</a></p>`:""}${ord.ty=="dl"&&ord.cust?`<p class="note">🛵 التوصيل إلى: ${esc(ord.cust.a)}</p>`:""}${ord.its&&ord.st===0?`<div class="ol">${ord.its.map((x,k)=>`<div class="orow"><span>${x.q}× ${esc(x.n)}</span><span>${fmt(x.q*x.p)} ${CUR}</span><button class="btn" data-a="dec" data-k="${k}" aria-label="إنقاص">−</button><button class="btn" data-a="del" data-k="${k}" style="color:var(--red);border-color:var(--red)" aria-label="حذف">✕</button></div>`).join("")}</div><p class="note">يمكنك إنقاص كمية صنف أو حذفه قبل التجهيز.</p>`:`<p class="note">${ord.lines.map(esc).join("، ")}</p>`}<p class="price">${fmt(ord.t)} ${CUR}</p>${ord.fee?`<p class="note">يشمل رسوم التوصيل ${fmt(ord.fee)} ${CUR}</p>`:""}${ord.st===0?`<button class="btn" data-a="cancel" style="color:var(--red);border-color:var(--red)">❌ إلغاء الطلب كاملاً</button> `:""}<button class="btn pri" data-a="new">طلب جديد</button></div>`;return}
     const cats=[...new Set(items.map(i=>i.cat))];if(!cats.includes(cat))cat=cats[0];
     const cnt=Object.values(cart).reduce((a,b)=>a+b,0),tot=items.reduce((a,i)=>a+(cart[i.id]||0)*i.price,0),fee=R.delivery&&ty=="dl"?(R.dfee||0):0;
-    A.innerHTML=`<div class="hero">${R.logo?`<img class="logo" src="${R.logo}" alt="">`:""}<div><h1>${esc(R.name)}</h1><p>اختر وجباتك وأرسل الطلب${trialInfo(R)?" · 🧪 نسخة تجريبية":""}</p></div></div>
+    A.innerHTML=`<div class="hero">${R.logo?`<img class="logo" src="${R.logo}" alt="">`:""}<div><h1>${esc(R.name)}</h1><p>اختر وجباتك وأرسل الطلب${trialInfo(R)?" · 🧪 نسخة تجريبية":""}</p></div></div>${ordBar()}
     <div class="chips">${cats.map(c=>`<button data-a="c" data-v="${esc(c)}" class="${c==cat?"on":""}">${esc(c)}</button>`).join("")}</div>
     <div class="list">${items.filter(i=>i.cat==cat).map(i=>`<div class="item">${pic(i,!i.ok)}<div class="info ${i.ok?"":"out"}"><b>${esc(i.name)}</b><div class="meta"><span class="price">${fmt(i.price)} <span class="cur">${CUR}</span></span><span class="tag ${i.ok?"yes":"no"}">${i.ok?"متوفر":"غير متوفر حالياً"}</span></div>${i.ok?(cart[i.id]?`<div class="qty"><button data-a="p" data-id="${i.id}" aria-label="زيادة">+</button><b>${cart[i.id]}</b><button data-a="m" data-id="${i.id}" aria-label="إنقاص">−</button></div>`:`<button class="order" data-a="p" data-id="${i.id}">اطلب الآن</button>`):""}</div></div>`).join("")}</div>
     ${cnt?`<div class="cartbar">${R.delivery?`<div class="types">${[["dine","🍽️ داخل المطعم"],["take","🥡 استلام"],["dl","🛵 توصيل"]].map(([k,v])=>`<button data-a="ty" data-v="${k}" class="${ty==k?"on":""}">${v}</button>`).join("")}</div>`:""}${R.delivery&&ty=="dl"?`<input id="cn" placeholder="الاسم" value="${esc(f.n||"")}"><input id="cp" type="tel" dir="ltr" placeholder="رقم الهاتف" value="${esc(f.p||"")}"><input id="ca" placeholder="العنوان (المنطقة، الشارع، أقرب معلم)" value="${esc(f.a||"")}"><button class="btn" data-a="loc">📍 ${f.l?"تم تحديد موقعي ✓":"إرسال موقعي"}</button>${fee?`<div class="note">رسوم التوصيل: ${fmt(fee)} ${CUR}</div>`:""}`:(!R.delivery||ty=="dine")?`<input id="tb" value="${esc(tb)}" placeholder="رقم الطاولة (اختياري)">`:""}<button class="btn pri" data-a="send">إرسال الطلب · ${cnt} · ${fmt(tot+fee)} ${CUR}</button></div>`:""}`;
   }
   const edit=async(k,all)=>{if(!ord||!ord.its)return;const its=ord.its.map(x=>({...x})),it=its[k];if(!it)return;if(all||it.q<=1)its.splice(k,1);else it.q--;
-    const o=doc(db,"restaurants",rid,"orders",localStorage.getItem("o_"+rid));
+    const o=doc(db,"restaurants",rid,"orders",cur);
     try{if(!its.length){await updateDoc(o,{st:2});toast("تم إلغاء الطلب")}else{await updateDoc(o,{its,lines:its.map(x=>x.q+"× "+x.n),t:its.reduce((a,x)=>a+x.q*x.p,0)+(ord.fee||0)});toast("تم تعديل الطلب")}}catch(x){toast("تعذر التعديل، يبدو أن الطلب قيد التجهيز")}};
   A.oninput=e=>{const i=e.target.id;if(i=="tb")tb=e.target.value;if(i=="cn")f.n=e.target.value;if(i=="cp")f.p=e.target.value;if(i=="ca")f.a=e.target.value};
   A.onclick=async e=>{const b=e.target.closest("[data-a]");if(!b)return;const a=b.dataset.a,id=b.dataset.id,y=scrollY;
@@ -170,15 +180,17 @@ async function customer(slug){
     if(a=="m"){cart[id]--;if(cart[id]<1)delete cart[id]}
     if(a=="dec"){await edit(+b.dataset.k,false);return}
     if(a=="del"){if(confirm("إلغاء هذا الصنف من الطلب؟"))await edit(+b.dataset.k,true);return}
-    if(a=="cancel"){if(!confirm("هل تريد إلغاء الطلب؟"))return;try{await updateDoc(doc(db,"restaurants",rid,"orders",localStorage.getItem("o_"+rid)),{st:2});toast("تم إلغاء الطلب")}catch(x){toast("تعذر الإلغاء، يبدو أن الطلب قيد التجهيز")}return}
-    if(a=="new"){un&&un();un=null;ord=null;localStorage.removeItem("o_"+rid)}
+    if(a=="cancel"){if(!confirm("هل تريد إلغاء الطلب؟"))return;try{await updateDoc(doc(db,"restaurants",rid,"orders",cur),{st:2});toast("تم إلغاء الطلب")}catch(x){toast("تعذر الإلغاء، يبدو أن الطلب قيد التجهيز")}return}
+    if(a=="new"){cur=null;ord=null}
+    if(a=="open"){cur=id;ord=ords[id]||null}
+    if(a=="dis")drop(id);
     if(a=="send"){
       const lines=items.filter(i=>cart[i.id]).map(i=>cart[i.id]+"× "+i.name);const dl=R.delivery&&ty=="dl";if(dl&&(!(f.p||"").trim()||!(f.a||"").trim()))return toast("اكتب رقم الهاتف والعنوان");
       const fee2=dl?(R.dfee||0):0,t=items.reduce((s,i)=>s+(cart[i.id]||0)*i.price,0)+fee2;
       const cr=doc(db,"counters",rid),or=doc(collection(db,"restaurants",rid,"orders"));
       try{await runTransaction(db,async tx=>{const c=await tx.get(cr),n=c.exists()?c.data().n+1:101;tx.set(cr,{n});tx.set(or,{n,lines,its:items.filter(i=>cart[i.id]).map(i=>({n:i.name,q:cart[i.id],p:i.price})),t,tb:(!R.delivery||ty=="dine")?tb.trim():"",st:0,ts:Date.now(),ty:R.delivery?ty:"dine",...(dl?{dl:true,fee:fee2,cust:{n:(f.n||"").trim(),p:f.p.trim(),a:f.a.trim(),l:f.l||""}}:{})})});
         if(dl){localStorage.setItem("cust",JSON.stringify({n:f.n,p:f.p,a:f.a}));f.l=""}
-        cart={};tb="";localStorage.setItem("o_"+rid,or.id);watch(or.id);return}catch(x){toast(navigator.onLine?"تعذر إرسال الطلب، حاول مرة أخرى":"لا يوجد اتصال بالإنترنت، تعذر إرسال الطلب");return}
+        cart={};tb="";{const ids=IDS();ids.push(or.id);saveIds(ids)}cur=or.id;watch(or.id);return}catch(x){toast(navigator.onLine?"تعذر إرسال الطلب، حاول مرة أخرى":"لا يوجد اتصال بالإنترنت، تعذر إرسال الطلب");return}
     }
     draw();scrollTo(0,y)};
 }
